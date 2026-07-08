@@ -6,8 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tetris Clone</title>
   <style>
+    html, body { overscroll-behavior: none; }
     body { margin: 0; background: #222; color: #eee; font-family: sans-serif; }
     canvas { background: #111; display: block; margin: 0 auto; }
+    #game { touch-action: none; }
     #info { text-align: center; margin-top: 10px; }
   </style>
 </head>
@@ -210,19 +212,112 @@ function update() {
   requestAnimationFrame(update);
 }
 
-function handleKey(e) {
+function handleInput(direction) {
   if (!gameStarted) return;
-  if (e.key === 'ArrowLeft') {
+  if (direction === 'ArrowLeft') {
     if (!collide(playfield, currentPiece, pos.x - 1, pos.y)) pos.x--;
-  } else if (e.key === 'ArrowRight') {
+  } else if (direction === 'ArrowRight') {
     if (!collide(playfield, currentPiece, pos.x + 1, pos.y)) pos.x++;
-  } else if (e.key === 'ArrowDown') {
+  } else if (direction === 'ArrowDown') {
     drop();
-  } else if (e.key === 'ArrowUp') {
+  } else if (direction === 'ArrowUp') {
     rotatePiece();
   }
 }
+
+function handleKey(e) {
+  if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+    e.preventDefault();
+    handleInput(e.key);
+  }
+}
 document.addEventListener('keydown', handleKey);
+
+let touchStartX = 0;
+let touchStartY = 0;
+const minSwipeDistance = 30;
+
+function handleTouchStart(e) {
+  if (!e.changedTouches.length) return;
+  const touch = e.changedTouches[0];
+  touchStartX = touch.clientX;
+  touchStartY = touch.clientY;
+}
+
+function handleTouchEnd(e) {
+  if (!e.changedTouches.length) return;
+  const touch = e.changedTouches[0];
+  const deltaX = touch.clientX - touchStartX;
+  const deltaY = touch.clientY - touchStartY;
+
+  if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < minSwipeDistance) return;
+
+  if (Math.abs(deltaX) > Math.abs(deltaY)) {
+    handleInput(deltaX > 0 ? 'ArrowRight' : 'ArrowLeft');
+  } else {
+    handleInput(deltaY > 0 ? 'ArrowDown' : 'ArrowUp');
+  }
+}
+
+function handleTouchMove(e) {
+  e.preventDefault();
+}
+
+canvas.addEventListener('touchstart', handleTouchStart, { passive: true });
+canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+canvas.addEventListener('touchend', handleTouchEnd, { passive: true });
+
+let wheelGestureActive = false;
+let wheelGestureTimeout = null;
+let wheelLastDirection = null;
+let wheelLastMagnitude = 0;
+let lastWheelInputAt = 0;
+const minWheelDistance = 20;
+const wheelGestureResetDelay = 80;
+const wheelNewGestureMultiplier = 2.5;
+const minWheelRefireDelay = 90;
+
+function resetWheelGesture() {
+  wheelGestureActive = false;
+  wheelLastDirection = null;
+  wheelLastMagnitude = 0;
+}
+
+function handleWheel(e) {
+  e.preventDefault();
+  if (!gameStarted) {
+    resetWheelGesture();
+    return;
+  }
+
+  const absX = Math.abs(e.deltaX);
+  const absY = Math.abs(e.deltaY);
+  if (Math.max(absX, absY) < minWheelDistance) return;
+
+  clearTimeout(wheelGestureTimeout);
+  wheelGestureTimeout = setTimeout(resetWheelGesture, wheelGestureResetDelay);
+
+  const now = Date.now();
+  const direction = absX > absY
+    ? (e.deltaX > 0 ? 'ArrowLeft' : 'ArrowRight')
+    : (e.deltaY > 0 ? 'ArrowUp' : 'ArrowDown');
+  const magnitude = Math.max(absX, absY);
+  const isDirectionChange = wheelLastDirection && direction !== wheelLastDirection;
+  const isNewSwipeImpulse = wheelGestureActive
+    && magnitude > wheelLastMagnitude * wheelNewGestureMultiplier
+    && now - lastWheelInputAt > minWheelRefireDelay;
+
+  if (!wheelGestureActive || isDirectionChange || isNewSwipeImpulse) {
+    handleInput(direction);
+    lastWheelInputAt = now;
+    wheelGestureActive = true;
+    wheelLastDirection = direction;
+  }
+
+  wheelLastMagnitude = magnitude;
+}
+
+document.addEventListener('wheel', handleWheel, { passive: false });
 
 // Simple Korobeiniki-like music using AudioContext
 function playKorobeiniki() {
